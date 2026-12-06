@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\Filterable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -10,15 +11,18 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Project extends Model
 {
-    use HasFactory;
+    use HasFactory, Filterable;
 
-    protected $fillable = [
-        'name',
-        'description',
-        'start_date',
-        'end_date',
-        'owner_id',
-    ];
+protected array $filterable = [
+    'id'          => 'exact',
+    'name'        => 'like',
+    'description' => 'like',
+    'start_date'  => 'date',
+    'end_date'    => 'date',
+    'owner_id'    => 'exact',
+    'created_at'  => 'date',
+    'updated_at'  => 'date',
+];
 
     public function owner(): BelongsTo
     {

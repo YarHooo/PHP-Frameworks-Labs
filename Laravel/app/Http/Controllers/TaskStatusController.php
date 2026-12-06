@@ -8,12 +8,12 @@ use Illuminate\Http\Request;
 
 class TaskStatusController extends Controller
 {
-    public function index(): JsonResponse
-    {
-        $statuses = TaskStatus::orderBy('sort_order')->get();
+    public function index(Request $request): JsonResponse
+{
+    $query = TaskStatus::filter($request)->orderBy('sort_order')->orderBy('id');
 
-        return response()->json(['data' => $statuses], 200);
-    }
+    return $this->paginated($query, $request);
+}
 
     public function show(string $id): JsonResponse
     {

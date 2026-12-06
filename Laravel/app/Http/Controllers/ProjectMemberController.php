@@ -9,19 +9,11 @@ use Illuminate\Http\Request;
 class ProjectMemberController extends Controller
 {
     public function index(Request $request): JsonResponse
-    {
-        $query = ProjectMember::with(['project', 'user']);
+{
+    $query = ProjectMember::with(['project', 'user'])->filter($request)->orderBy('id');
 
-        if ($request->filled('project_id')) {
-            $query->where('project_id', $request->query('project_id'));
-        }
-
-        if ($request->filled('user_id')) {
-            $query->where('user_id', $request->query('user_id'));
-        }
-
-        return response()->json(['data' => $query->get()], 200);
-    }
+    return $this->paginated($query, $request);
+}
 
     public function show(string $id): JsonResponse
     {

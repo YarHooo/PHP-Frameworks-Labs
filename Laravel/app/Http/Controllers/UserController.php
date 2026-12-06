@@ -8,10 +8,12 @@ use Illuminate\Http\Request;
 
 class UserController extends Controller
 {
-    public function index(): JsonResponse
-    {
-        return response()->json(['data' => User::all()], 200);
-    }
+    public function index(Request $request): JsonResponse
+{
+    $query = User::filter($request)->orderBy('id');
+
+    return $this->paginated($query, $request);
+}
 
     public function show(string $id): JsonResponse
     {

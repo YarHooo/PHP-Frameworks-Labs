@@ -9,19 +9,11 @@ use Illuminate\Http\Request;
 class TaskController extends Controller
 {
     public function index(Request $request): JsonResponse
-    {
-        $query = Task::with(['project', 'assignee', 'status']);
+{
+    $query = Task::with(['project', 'assignee', 'status'])->filter($request)->orderBy('id');
 
-        if ($request->filled('project_id')) {
-            $query->where('project_id', $request->query('project_id'));
-        }
-
-        if ($request->filled('status_id')) {
-            $query->where('status_id', $request->query('status_id'));
-        }
-
-        return response()->json(['data' => $query->get()], 200);
-    }
+    return $this->paginated($query, $request);
+}
 
     public function show(string $id): JsonResponse
     {

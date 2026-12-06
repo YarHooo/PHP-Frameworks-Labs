@@ -8,12 +8,12 @@ use Illuminate\Http\Request;
 
 class ProjectController extends Controller
 {
-    public function index(): JsonResponse
-    {
-        $projects = Project::with('owner')->get();
+    public function index(Request $request): JsonResponse
+{
+    $query = Project::with('owner')->filter($request)->orderBy('id');
 
-        return response()->json(['data' => $projects], 200);
-    }
+    return $this->paginated($query, $request);
+}
 
     public function show(string $id): JsonResponse
     {

@@ -9,15 +9,11 @@ use Illuminate\Http\Request;
 class CommentController extends Controller
 {
     public function index(Request $request): JsonResponse
-    {
-        $query = Comment::with(['task', 'user']);
+{
+    $query = Comment::with(['task', 'user'])->filter($request)->orderBy('id');
 
-        if ($request->filled('task_id')) {
-            $query->where('task_id', $request->query('task_id'));
-        }
-
-        return response()->json(['data' => $query->get()], 200);
-    }
+    return $this->paginated($query, $request);
+}
 
     public function show(string $id): JsonResponse
     {
