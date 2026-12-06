@@ -2,42 +2,32 @@
 
 namespace App\Models;
 
-// use Illuminate\Contracts\Auth\MustVerifyEmail;
 use App\Models\Concerns\Filterable;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use PHPOpenSourceSaver\JWTAuth\Contracts\JWTSubject;
 
-class User extends Authenticatable
+class User extends Authenticatable implements JWTSubject
 {
     use HasFactory, Notifiable, Filterable;
 
-protected array $filterable = [
-    'id'         => 'exact',
-    'name'       => 'like',
-    'email'      => 'like',
-    'role'       => 'like',
-    'created_at' => 'date',
-    'updated_at' => 'date',
-];
+    protected array $filterable = [
+        'id'         => 'exact',
+        'name'       => 'like',
+        'email'      => 'like',
+        'role'       => 'like',
+        'created_at' => 'date',
+        'updated_at' => 'date',
+    ];
 
-    /**
-     * The attributes that should be hidden for serialization.
-     *
-     * @var array<int, string>
-     */
     protected $hidden = [
         'password',
         'remember_token',
     ];
 
-    /**
-     * Get the attributes that should be cast.
-     *
-     * @return array<string, string>
-     */
     protected function casts(): array
     {
         return [
@@ -45,7 +35,20 @@ protected array $filterable = [
             'password' => 'hashed',
         ];
     }
-        public function ownedProjects(): HasMany
+
+    public function getJWTIdentifier()
+    {
+        return $this->getKey();
+    }
+
+    public function getJWTCustomClaims(): array
+    {
+        return [
+            'role' => $this->role,
+        ];
+    }
+
+    public function ownedProjects(): HasMany
     {
         return $this->hasMany(Project::class, 'owner_id');
     }
