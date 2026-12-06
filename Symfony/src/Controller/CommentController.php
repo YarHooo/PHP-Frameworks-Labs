@@ -5,6 +5,7 @@ namespace App\Controller;
 use App\Entity\Comment;
 use App\Entity\Task;
 use App\Entity\User;
+use App\Service\ListHelper;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -15,22 +16,22 @@ use Symfony\Component\Routing\Attribute\Route;
 #[Route('/api/comments', name: 'api_comments_')]
 class CommentController extends AbstractController
 {
-    public function __construct(private EntityManagerInterface $em)
-    {
+    public function __construct(
+        private EntityManagerInterface $em,
+        private ListHelper $list
+    ) {
     }
 
     #[Route('', name: 'index', methods: ['GET'])]
     public function index(Request $request): JsonResponse
     {
-        $criteria = [];
-
-        if ($request->query->get('task_id')) {
-            $criteria['task'] = (int) $request->query->get('task_id');
-        }
-
-        $comments = $this->em->getRepository(Comment::class)->findBy($criteria);
-
-        return new JsonResponse(['data' => array_map([$this, 'serialize'], $comments)], Response::HTTP_OK);
+        return $this->list->respond(Comment::class, $request, [
+            'id'      => ['exact', 'id'],
+            'task_id' => ['exact', 'task'],
+            'user_id' => ['exact', 'user'],
+            'body'    => ['like', 'body'],
+            'created_at' => ['date', 'createdAt'],
+        ], $this->serialize(...));
     }
 
     #[Route('/{id}', name: 'show', methods: ['GET'], requirements: ['id' => '\d+'])]
@@ -57,11 +58,13 @@ class CommentController extends AbstractController
         }
 
         $task = $this->em->getRepository(Task::class)->find($data['task_id']);
+
         if (!$task) {
             return new JsonResponse(['error' => 'Task not found by id ' . $data['task_id']], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
         $user = $this->em->getRepository(User::class)->find($data['user_id']);
+
         if (!$user) {
             return new JsonResponse(['error' => 'User not found by id ' . $data['user_id']], Response::HTTP_UNPROCESSABLE_ENTITY);
         }

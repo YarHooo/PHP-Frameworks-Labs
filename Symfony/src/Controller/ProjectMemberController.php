@@ -5,6 +5,7 @@ namespace App\Controller;
 use App\Entity\Project;
 use App\Entity\ProjectMember;
 use App\Entity\User;
+use App\Service\ListHelper;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -15,26 +16,20 @@ use Symfony\Component\Routing\Attribute\Route;
 #[Route('/api/project-members', name: 'api_project_members_')]
 class ProjectMemberController extends AbstractController
 {
-    public function __construct(private EntityManagerInterface $em)
+    public function __construct(private EntityManagerInterface $em, private ListHelper $list)
     {
     }
 
     #[Route('', name: 'index', methods: ['GET'])]
     public function index(Request $request): JsonResponse
     {
-        $criteria = [];
-
-        if ($request->query->get('project_id')) {
-            $criteria['project'] = (int) $request->query->get('project_id');
-        }
-
-        if ($request->query->get('user_id')) {
-            $criteria['user'] = (int) $request->query->get('user_id');
-        }
-
-        $members = $this->em->getRepository(ProjectMember::class)->findBy($criteria);
-
-        return new JsonResponse(['data' => array_map([$this, 'serialize'], $members)], Response::HTTP_OK);
+        return $this->list->respond(ProjectMember::class, $request, [
+            'id'         => ['exact', 'id'],
+            'project_id' => ['exact', 'project'],
+            'user_id'    => ['exact', 'user'],
+            'team_role'  => ['like', 'teamRole'],
+            'joined_at'  => ['date', 'joinedAt'],
+        ], $this->serialize(...));
     }
 
     #[Route('/{id}', name: 'show', methods: ['GET'], requirements: ['id' => '\d+'])]
@@ -61,35 +56,21 @@ class ProjectMemberController extends AbstractController
         }
 
         $project = $this->em->getRepository(Project::class)->find($data['project_id']);
-        if (!$project) {
-            return new JsonResponse(['error' => 'Project not found by id ' . $data['project_id']], Response::HTTP_UNPROCESSABLE_ENTITY);
-        }
-
         $user = $this->em->getRepository(User::class)->find($data['user_id']);
-        if (!$user) {
-            return new JsonResponse(['error' => 'User not found by id ' . $data['user_id']], Response::HTTP_UNPROCESSABLE_ENTITY);
-        }
 
-        $alreadyMember = $this->em->getRepository(ProjectMember::class)->findOneBy([
-            'project' => $project,
-            'user'    => $user,
-        ]);
-
-        if ($alreadyMember) {
-            return new JsonResponse(['error' => 'User is already a member of this project'], Response::HTTP_CONFLICT);
+        if (!$project || !$user) {
+            return new JsonResponse(['error' => 'Project or user not found'], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
         try {
-            $joinedAt = !empty($data['joined_at']) ? new \DateTimeImmutable($data['joined_at']) : new \DateTimeImmutable();
-        } catch (\Exception $e) {
+            $member = (new ProjectMember())
+                ->setProject($project)
+                ->setUser($user)
+                ->setTeamRole($data['team_role'] ?? 'member')
+                ->setJoinedAt(isset($data['joined_at']) ? new \DateTimeImmutable($data['joined_at']) : new \DateTimeImmutable());
+        } catch (\Exception) {
             return new JsonResponse(['error' => 'Invalid date format'], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
-
-        $member = (new ProjectMember())
-            ->setProject($project)
-            ->setUser($user)
-            ->setTeamRole($data['team_role'] ?? 'member')
-            ->setJoinedAt($joinedAt);
 
         $this->em->persist($member);
         $this->em->flush();
@@ -108,14 +89,34 @@ class ProjectMemberController extends AbstractController
 
         $data = json_decode($request->getContent(), true) ?? [];
 
+        if (isset($data['project_id'])) {
+            $project = $this->em->getRepository(Project::class)->find($data['project_id']);
+
+            if (!$project) {
+                return new JsonResponse(['error' => 'Project not found'], Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+
+            $member->setProject($project);
+        }
+
+        if (isset($data['user_id'])) {
+            $user = $this->em->getRepository(User::class)->find($data['user_id']);
+
+            if (!$user) {
+                return new JsonResponse(['error' => 'User not found'], Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+
+            $member->setUser($user);
+        }
+
         if (isset($data['team_role'])) {
             $member->setTeamRole($data['team_role']);
         }
 
-        if (array_key_exists('joined_at', $data)) {
+        if (isset($data['joined_at'])) {
             try {
-                $member->setJoinedAt($data['joined_at'] ? new \DateTimeImmutable($data['joined_at']) : null);
-            } catch (\Exception $e) {
+                $member->setJoinedAt(new \DateTimeImmutable($data['joined_at']));
+            } catch (\Exception) {
                 return new JsonResponse(['error' => 'Invalid date format'], Response::HTTP_UNPROCESSABLE_ENTITY);
             }
         }
@@ -142,15 +143,19 @@ class ProjectMemberController extends AbstractController
 
     private function serialize(ProjectMember $member): array
     {
-        $project = $member->getProject();
-        $user = $member->getUser();
-
         return [
             'id'        => $member->getId(),
+            'project'   => [
+                'id'   => $member->getProject()->getId(),
+                'name' => $member->getProject()->getName(),
+            ],
+            'user'      => [
+                'id'    => $member->getUser()->getId(),
+                'name'  => $member->getUser()->getName(),
+                'email' => $member->getUser()->getEmail(),
+            ],
             'team_role' => $member->getTeamRole(),
-            'joined_at' => $member->getJoinedAt()?->format('c'),
-            'project'   => $project ? ['id' => $project->getId(), 'name' => $project->getName()] : null,
-            'user'      => $user ? ['id' => $user->getId(), 'name' => $user->getName()] : null,
+            'joined_at' => $member->getJoinedAt()?->format('Y-m-d'),
         ];
     }
 }

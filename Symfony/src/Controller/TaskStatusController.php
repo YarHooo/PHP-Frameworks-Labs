@@ -4,6 +4,7 @@ namespace App\Controller;
 
 use App\Entity\Task;
 use App\Entity\TaskStatus;
+use App\Service\ListHelper;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -14,16 +15,18 @@ use Symfony\Component\Routing\Attribute\Route;
 #[Route('/api/task-statuses', name: 'api_task_statuses_')]
 class TaskStatusController extends AbstractController
 {
-    public function __construct(private EntityManagerInterface $em)
+    public function __construct(private EntityManagerInterface $em, private ListHelper $list)
     {
     }
 
     #[Route('', name: 'index', methods: ['GET'])]
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
-        $statuses = $this->em->getRepository(TaskStatus::class)->findBy([], ['sortOrder' => 'ASC']);
-
-        return new JsonResponse(['data' => array_map([$this, 'serialize'], $statuses)], Response::HTTP_OK);
+        return $this->list->respond(TaskStatus::class, $request, [
+            'id'         => ['exact', 'id'],
+            'name'       => ['like', 'name'],
+            'sort_order' => ['exact', 'sortOrder'],
+        ], $this->serialize(...), ['sortOrder' => 'ASC', 'id' => 'ASC']);
     }
 
     #[Route('/{id}', name: 'show', methods: ['GET'], requirements: ['id' => '\d+'])]

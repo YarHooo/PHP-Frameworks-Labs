@@ -4,6 +4,7 @@ namespace App\Controller;
 
 use App\Entity\Project;
 use App\Entity\User;
+use App\Service\ListHelper;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -14,16 +15,22 @@ use Symfony\Component\Routing\Attribute\Route;
 #[Route('/api/projects', name: 'api_projects_')]
 class ProjectController extends AbstractController
 {
-    public function __construct(private EntityManagerInterface $em)
+    public function __construct(private EntityManagerInterface $em, private ListHelper $list)
     {
     }
 
     #[Route('', name: 'index', methods: ['GET'])]
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
-        $projects = $this->em->getRepository(Project::class)->findAll();
-
-        return new JsonResponse(['data' => array_map([$this, 'serialize'], $projects)], Response::HTTP_OK);
+        return $this->list->respond(Project::class, $request, [
+            'id'          => ['exact', 'id'],
+            'name'        => ['like', 'name'],
+            'description' => ['like', 'description'],
+            'start_date'  => ['date', 'startDate'],
+            'end_date'    => ['date', 'endDate'],
+            'owner_id'    => ['exact', 'owner'],
+            'created_at'  => ['date', 'createdAt'],
+        ], $this->serialize(...));
     }
 
     #[Route('/{id}', name: 'show', methods: ['GET'], requirements: ['id' => '\d+'])]

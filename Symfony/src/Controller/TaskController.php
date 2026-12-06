@@ -2,10 +2,11 @@
 
 namespace App\Controller;
 
-use App\Entity\Project;
 use App\Entity\Task;
-use App\Entity\TaskStatus;
+use App\Entity\Project;
 use App\Entity\User;
+use App\Entity\TaskStatus;
+use App\Service\ListHelper;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -16,26 +17,24 @@ use Symfony\Component\Routing\Attribute\Route;
 #[Route('/api/tasks', name: 'api_tasks_')]
 class TaskController extends AbstractController
 {
-    public function __construct(private EntityManagerInterface $em)
+    public function __construct(private EntityManagerInterface $em, private ListHelper $list)
     {
     }
 
     #[Route('', name: 'index', methods: ['GET'])]
     public function index(Request $request): JsonResponse
     {
-        $criteria = [];
-
-        if ($request->query->get('project_id')) {
-            $criteria['project'] = (int) $request->query->get('project_id');
-        }
-
-        if ($request->query->get('status_id')) {
-            $criteria['status'] = (int) $request->query->get('status_id');
-        }
-
-        $tasks = $this->em->getRepository(Task::class)->findBy($criteria);
-
-        return new JsonResponse(['data' => array_map([$this, 'serialize'], $tasks)], Response::HTTP_OK);
+        return $this->list->respond(Task::class, $request, [
+            'id'          => ['exact', 'id'],
+            'project_id'  => ['exact', 'project'],
+            'assignee_id' => ['exact', 'assignee'],
+            'status_id'   => ['exact', 'status'],
+            'title'       => ['like', 'title'],
+            'description' => ['like', 'description'],
+            'priority'    => ['exact', 'priority'],
+            'due_date'    => ['date', 'dueDate'],
+            'created_at'  => ['date', 'createdAt'],
+        ], $this->serialize(...));
     }
 
     #[Route('/{id}', name: 'show', methods: ['GET'], requirements: ['id' => '\d+'])]
@@ -55,40 +54,39 @@ class TaskController extends AbstractController
     {
         $data = json_decode($request->getContent(), true) ?? [];
 
-        foreach (['project_id', 'status_id', 'title'] as $field) {
+        foreach (['title', 'project_id', 'status_id'] as $field) {
             if (empty($data[$field])) {
                 return new JsonResponse(['error' => "Field '$field' is required"], Response::HTTP_UNPROCESSABLE_ENTITY);
             }
         }
 
         $project = $this->em->getRepository(Project::class)->find($data['project_id']);
-        if (!$project) {
-            return new JsonResponse(['error' => 'Project not found by id ' . $data['project_id']], Response::HTTP_UNPROCESSABLE_ENTITY);
-        }
-
         $status = $this->em->getRepository(TaskStatus::class)->find($data['status_id']);
-        if (!$status) {
-            return new JsonResponse(['error' => 'Status not found by id ' . $data['status_id']], Response::HTTP_UNPROCESSABLE_ENTITY);
+
+        if (!$project || !$status) {
+            return new JsonResponse(['error' => 'Project or status not found'], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
         $assignee = null;
+
         if (!empty($data['assignee_id'])) {
             $assignee = $this->em->getRepository(User::class)->find($data['assignee_id']);
+
             if (!$assignee) {
-                return new JsonResponse(['error' => 'Assignee not found by id ' . $data['assignee_id']], Response::HTTP_UNPROCESSABLE_ENTITY);
+                return new JsonResponse(['error' => 'Assignee not found'], Response::HTTP_UNPROCESSABLE_ENTITY);
             }
         }
 
         try {
             $task = (new Task())
-                ->setProject($project)
-                ->setStatus($status)
-                ->setAssignee($assignee)
                 ->setTitle($data['title'])
                 ->setDescription($data['description'] ?? null)
                 ->setPriority((int) ($data['priority'] ?? 1))
-                ->setDueDate(!empty($data['due_date']) ? new \DateTimeImmutable($data['due_date']) : null);
-        } catch (\Exception $e) {
+                ->setDueDate(isset($data['due_date']) ? new \DateTimeImmutable($data['due_date']) : null)
+                ->setProject($project)
+                ->setStatus($status)
+                ->setAssignee($assignee);
+        } catch (\Exception) {
             return new JsonResponse(['error' => 'Invalid date format'], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
@@ -109,33 +107,6 @@ class TaskController extends AbstractController
 
         $data = json_decode($request->getContent(), true) ?? [];
 
-        if (isset($data['project_id'])) {
-            $project = $this->em->getRepository(Project::class)->find($data['project_id']);
-            if (!$project) {
-                return new JsonResponse(['error' => 'Project not found by id ' . $data['project_id']], Response::HTTP_UNPROCESSABLE_ENTITY);
-            }
-            $task->setProject($project);
-        }
-
-        if (isset($data['status_id'])) {
-            $status = $this->em->getRepository(TaskStatus::class)->find($data['status_id']);
-            if (!$status) {
-                return new JsonResponse(['error' => 'Status not found by id ' . $data['status_id']], Response::HTTP_UNPROCESSABLE_ENTITY);
-            }
-            $task->setStatus($status);
-        }
-
-        if (array_key_exists('assignee_id', $data)) {
-            $assignee = null;
-            if (!empty($data['assignee_id'])) {
-                $assignee = $this->em->getRepository(User::class)->find($data['assignee_id']);
-                if (!$assignee) {
-                    return new JsonResponse(['error' => 'Assignee not found by id ' . $data['assignee_id']], Response::HTTP_UNPROCESSABLE_ENTITY);
-                }
-            }
-            $task->setAssignee($assignee);
-        }
-
         if (isset($data['title'])) {
             $task->setTitle($data['title']);
         }
@@ -148,12 +119,44 @@ class TaskController extends AbstractController
             $task->setPriority((int) $data['priority']);
         }
 
-        if (array_key_exists('due_date', $data)) {
-            try {
+        try {
+            if (array_key_exists('due_date', $data)) {
                 $task->setDueDate($data['due_date'] ? new \DateTimeImmutable($data['due_date']) : null);
-            } catch (\Exception $e) {
-                return new JsonResponse(['error' => 'Invalid date format'], Response::HTTP_UNPROCESSABLE_ENTITY);
             }
+        } catch (\Exception) {
+            return new JsonResponse(['error' => 'Invalid date format'], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        if (isset($data['project_id'])) {
+            $project = $this->em->getRepository(Project::class)->find($data['project_id']);
+
+            if (!$project) {
+                return new JsonResponse(['error' => 'Project not found'], Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+
+            $task->setProject($project);
+        }
+
+        if (isset($data['status_id'])) {
+            $status = $this->em->getRepository(TaskStatus::class)->find($data['status_id']);
+
+            if (!$status) {
+                return new JsonResponse(['error' => 'Status not found'], Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+
+            $task->setStatus($status);
+        }
+
+        if (array_key_exists('assignee_id', $data)) {
+            $assignee = $data['assignee_id']
+                ? $this->em->getRepository(User::class)->find($data['assignee_id'])
+                : null;
+
+            if ($data['assignee_id'] && !$assignee) {
+                return new JsonResponse(['error' => 'Assignee not found'], Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+
+            $task->setAssignee($assignee);
         }
 
         $this->em->flush();
@@ -178,19 +181,24 @@ class TaskController extends AbstractController
 
     private function serialize(Task $task): array
     {
-        $assignee = $task->getAssignee();
-        $status = $task->getStatus();
-        $project = $task->getProject();
-
         return [
             'id'          => $task->getId(),
             'title'       => $task->getTitle(),
             'description' => $task->getDescription(),
             'priority'    => $task->getPriority(),
             'due_date'    => $task->getDueDate()?->format('Y-m-d'),
-            'project'     => $project ? ['id' => $project->getId(), 'name' => $project->getName()] : null,
-            'status'      => $status ? ['id' => $status->getId(), 'name' => $status->getName()] : null,
-            'assignee'    => $assignee ? ['id' => $assignee->getId(), 'name' => $assignee->getName()] : null,
+            'project'     => [
+                'id'   => $task->getProject()->getId(),
+                'name' => $task->getProject()->getName(),
+            ],
+            'assignee'    => $task->getAssignee() ? [
+                'id'   => $task->getAssignee()->getId(),
+                'name' => $task->getAssignee()->getName(),
+            ] : null,
+            'status'      => [
+                'id'   => $task->getStatus()->getId(),
+                'name' => $task->getStatus()->getName(),
+            ],
             'created_at'  => $task->getCreatedAt()->format('c'),
         ];
     }
